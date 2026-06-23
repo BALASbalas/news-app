@@ -189,6 +189,7 @@ class ImmunizationController extends Controller
                 'vaccine_name' => $vaccineName,
                 'vaccine_type' => $vaccineType,
                 'batch_number' => null,
+                'date_administered' => null,
                 'next_due_date' => $validated['next_due_date'],
                 'status' => 'scheduled',
                 'route' => $validated['route'] ?? null,
