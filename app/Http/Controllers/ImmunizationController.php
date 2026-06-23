@@ -54,7 +54,6 @@ class ImmunizationController extends Controller
         $user = Auth::user();
         
         $query = Immunization::with(['child', 'immunizationSchedule'])
-            ->scheduled()
             ->upcoming()
             ->orderBy('next_due_date');
 
@@ -178,6 +177,27 @@ class ImmunizationController extends Controller
         $validated['user_id'] = Auth::id();
 
         $immunization = Immunization::create($validated);
+
+        // If the immunization was administered and has a next_due_date,
+        // automatically create a scheduled record for the next dose
+        // so it shows up in upcoming/overdue dashboard queries
+        if ($validated['status'] === 'administered' && !empty($validated['next_due_date'])) {
+            Immunization::create([
+                'child_id' => $validated['child_id'],
+                'user_id' => Auth::id(),
+                'immunization_schedule_id' => $validated['immunization_schedule_id'] ?? null,
+                'vaccine_name' => $vaccineName,
+                'vaccine_type' => $vaccineType,
+                'batch_number' => null,
+                'next_due_date' => $validated['next_due_date'],
+                'status' => 'scheduled',
+                'route' => $validated['route'] ?? null,
+                'dose_volume' => $validated['dose_volume'] ?? null,
+                'notes' => 'Auto-generated: next dose after ' . $vaccineName,
+                'health_facility' => $validated['health_facility'] ?? null,
+                'health_worker_name' => $validated['health_worker_name'] ?? null,
+            ]);
+        }
 
         return redirect()->route('children.immunizations', $child)
             ->with('success', 'Immunization record created successfully.');
@@ -346,21 +366,20 @@ class ImmunizationController extends Controller
                     $dueDate->addMonths($schedule->due_age_months);
                 }
 
-                // Only create if due date is in the future or today
-                if ($dueDate->isFuture() || $dueDate->isToday()) {
-                    Immunization::create([
-                        'child_id' => $child->id,
-                        'user_id' => Auth::id(),
-                        'immunization_schedule_id' => $schedule->id,
-                        'vaccine_name' => $schedule->vaccine_name,
-                        'vaccine_type' => $schedule->vaccine_type,
-                        'route' => $schedule->route,
-                        'dose_volume' => $schedule->dose_volume,
-                        'next_due_date' => $dueDate,
-                        'status' => 'scheduled',
-                    ]);
-                    $created++;
-                }
+                // Create records regardless of whether the due date is in the past
+                // Past due dates will appear as overdue, future dates as upcoming
+                Immunization::create([
+                    'child_id' => $child->id,
+                    'user_id' => Auth::id(),
+                    'immunization_schedule_id' => $schedule->id,
+                    'vaccine_name' => $schedule->vaccine_name,
+                    'vaccine_type' => $schedule->vaccine_type,
+                    'route' => $schedule->route,
+                    'dose_volume' => $schedule->dose_volume,
+                    'next_due_date' => $dueDate,
+                    'status' => 'scheduled',
+                ]);
+                $created++;
             }
 
             DB::commit();

@@ -156,6 +156,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::resource('growth-measurements', GrowthMeasurementController::class);
         Route::post('growth-measurements/child/{child}', [GrowthMeasurementController::class, 'storeForChild'])->name('growth-measurements.store-for-child');
         Route::get('growth-measurements/child/{child}', [GrowthMeasurementController::class, 'indexForChild'])->name('growth-measurements.index-for-child');
+        Route::get('growth-measurements/child/{child}/history', [GrowthMeasurementController::class, 'history'])->name('growth-measurements.history');
     });
 
     // ============================================

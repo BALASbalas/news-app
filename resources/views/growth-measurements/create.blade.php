@@ -17,7 +17,7 @@ Record Growth Measurement
             <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
                 <div>
                     <label class="block text-sm font-medium text-gray-700 mb-1">Child *</label>
-                    <select name="child_id" required class="w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500">
+                    <select name="child_id" id="childSelect" required class="w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500">
                         <option value="">Select Child</option>
                         @foreach($children as $c)
                             <option value="{{ $c->id }}" {{ ($child && $child->id == $c->id) || old('child_id') == $c->id ? 'selected' : '' }}>{{ $c->full_name }}</option>
@@ -29,15 +29,15 @@ Record Growth Measurement
                     <input type="date" name="measurement_date" value="{{ old('measurement_date', date('Y-m-d')) }}" required class="w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500">
                 </div>
                 <div>
-                    <label class="block text-sm font-medium text-gray-700 mb-1">Weight (kg) <span class="text-xs text-gray-400">(auto-filled from scale)</span></label>
+                    <label class="block text-sm font-medium text-gray-700 mb-1">Weight (kg) <span class="text-xs text-gray-400">(read from scale only)</span></label>
                     <div class="flex space-x-2">
-                        <input type="number" step="0.01" name="weight" id="weightInput" value="{{ old('weight') }}" readonly class="flex-1 rounded-md border-gray-300 bg-gray-50 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 cursor-not-allowed" placeholder="Connect scale to auto-fill">
-                        <button type="button" id="connectScaleBtn" class="px-3 py-2 bg-green-600 text-white text-sm rounded-md hover:bg-green-700 whitespace-nowrap flex items-center">
-                            <svg class="w-4 h-4 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
+                        <input type="number" step="0.01" name="weight" id="weightInput" value="{{ old('weight') }}" readonly class="flex-1 rounded-md bg-gray-50 border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 cursor-not-allowed" placeholder="Press Scale button to read weight">
+                        <button type="button" id="refreshWeightBtn" class="px-3 py-2 bg-green-600 text-white text-sm rounded-md hover:bg-green-700 whitespace-nowrap flex items-center">
+                            <svg class="w-4 h-4 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
                             Scale
                         </button>
                     </div>
-                    <div id="scaleStatus" class="mt-1 text-xs text-gray-500 hidden"></div>
+                    <div id="deviceWeightInfo" class="mt-2 text-sm text-gray-600 hidden"></div>
                 </div>
                 <div>
                     <label class="block text-sm font-medium text-gray-700 mb-1">Height / Length (cm)</label>
@@ -70,156 +70,80 @@ Record Growth Measurement
 
 <script>
 document.addEventListener('DOMContentLoaded', function() {
-    const connectBtn = document.getElementById('connectScaleBtn');
+    const childSelect = document.getElementById('childSelect');
     const weightInput = document.getElementById('weightInput');
-    const scaleStatus = document.getElementById('scaleStatus');
-    let port = null;
-    let reader = null;
-    let keepReading = false;
+    const refreshBtn = document.getElementById('refreshWeightBtn');
+    const deviceWeightInfo = document.getElementById('deviceWeightInfo');
 
-    // Check if Web Serial API is supported
-    if (!navigator.serial) {
-        connectBtn.textContent = 'Web Serial N/A';
-        connectBtn.disabled = true;
-        connectBtn.classList.remove('bg-green-600', 'hover:bg-green-700');
-        connectBtn.classList.add('bg-gray-400', 'cursor-not-allowed');
-        scaleStatus.textContent = 'Web Serial API not supported in this browser. Use Chrome or Edge.';
-        scaleStatus.classList.remove('hidden');
-        scaleStatus.classList.add('text-orange-500');
-    }
-
-    connectBtn.addEventListener('click', async function() {
-        if (port) {
-            // Disconnect
-            await disconnectScale();
-            return;
-        }
-
+    /**
+     * Fetch the latest device weight from the ESP8266 scale via the API.
+     *
+     * Note: The device is SHARED across all children, so we do NOT pass
+     * child_id. We just get the overall latest reading from the device.
+     */
+    async function fetchLatestWeight() {
         try {
-            // Request a serial port
-            port = await navigator.serial.requestPort();
-            
-            // Open the port
-            await port.open({
-                baudRate: 9600,
-                dataBits: 8,
-                stopBits: 1,
-                parity: 'none',
-                flowControl: 'none'
+            const response = await fetch(`/api/device/latest-weight`, {
+                headers: {
+                    'Accept': 'application/json',
+                    'X-Requested-With': 'XMLHttpRequest',
+                },
             });
 
-            connectBtn.textContent = 'Disconnect';
-            connectBtn.classList.remove('bg-green-600', 'hover:bg-green-700');
-            connectBtn.classList.add('bg-red-600', 'hover:bg-red-700');
-            scaleStatus.textContent = '✅ Connected to scale. Place child on scale...';
-            scaleStatus.classList.remove('hidden', 'text-orange-500');
-            scaleStatus.classList.add('text-green-600');
-
-            keepReading = true;
-            readScaleData();
-
-        } catch (err) {
-            if (err.name !== 'NotFoundError') {
-                scaleStatus.textContent = '❌ Error: ' + err.message;
-                scaleStatus.classList.remove('hidden');
-                scaleStatus.classList.add('text-red-500');
-            }
-        }
-    });
-
-    async function readScaleData() {
-        const textDecoder = new TextDecoderStream();
-        const readableStreamClosed = port.readable.pipeTo(textDecoder.writable);
-        reader = textDecoder.readable.getReader();
-        
-        let buffer = '';
-
-        try {
-            while (keepReading) {
-                const { value, done } = await reader.read();
-                if (done) break;
-
-                if (value) {
-                    buffer += value;
-                    
-                    // Process complete lines
-                    let lines = buffer.split('\n');
-                    buffer = lines.pop(); // Keep incomplete line in buffer
-
-                    for (const line of lines) {
-                        const trimmed = line.trim();
-                        if (!trimmed) continue;
-                        
-                        // Extract weight value - supports multiple formats:
-                        // "12.345 kg", "12.345kg", "ST,12.345", "12.345", "+12.345"
-                        const patterns = [
-                            /(\d+\.?\d*)\s*kg/i,
-                            /ST,?(\d+\.?\d*)/i,
-                            /(\d+\.?\d*)/,
-                        ];
-
-                        for (const pattern of patterns) {
-                            const match = trimmed.match(pattern);
-                            if (match) {
-                                const value = parseFloat(match[1]);
-                                if (!isNaN(value) && value > 0 && value < 50) {
-                                    weightInput.value = value.toFixed(2);
-                                    weightInput.classList.add('ring-2', 'ring-green-400');
-                                    scaleStatus.textContent = `⚖️ Captured weight: ${value.toFixed(2)} kg`;
-                                    setTimeout(() => {
-                                        weightInput.classList.remove('ring-2', 'ring-green-400');
-                                    }, 2000);
-                                }
-                                break;
-                            }
-                        }
-                    }
+            if (!response.ok) {
+                if (response.status === 404) {
+                    deviceWeightInfo.className = 'mt-2 text-sm text-gray-500';
+                    deviceWeightInfo.textContent = 'No device measurement available. Place the child on the scale and press Refresh.';
+                    deviceWeightInfo.classList.remove('hidden');
+                    weightInput.value = '';
+                    return;
                 }
+                deviceWeightInfo.className = 'mt-2 text-sm text-red-500';
+                deviceWeightInfo.textContent = 'Failed to fetch device weight.';
+                deviceWeightInfo.classList.remove('hidden');
+                return;
             }
+
+            const data = await response.json();
+
+            // Auto-fill the weight input
+            weightInput.value = data.weight.toFixed(2);
+
+            // Show device info
+            deviceWeightInfo.className = 'mt-2 text-sm text-green-700';
+            deviceWeightInfo.innerHTML = `
+                Latest device weight: ${data.weight.toFixed(2)} kg &mdash;
+                Device: <strong>${data.serial_number}</strong> &mdash;
+                Measured: ${data.measured_at}
+            `;
+            deviceWeightInfo.classList.remove('hidden');
+
         } catch (err) {
-            if (err.name !== 'AbortError') {
-                console.error('Serial read error:', err);
-            }
-        } finally {
-            reader.releaseLock();
+            deviceWeightInfo.className = 'mt-2 text-sm text-red-500';
+            deviceWeightInfo.textContent = 'Error connecting to server.';
+            deviceWeightInfo.classList.remove('hidden');
         }
     }
 
-    async function disconnectScale() {
-        keepReading = false;
-        
-        if (reader) {
-            try {
-                reader.cancel();
-            } catch (e) { /* ignore */ }
-            reader = null;
-        }
-        
-        if (port) {
-            try {
-                await port.close();
-            } catch (e) { /* ignore */ }
-            port = null;
-        }
+    /**
+     * Called when the user clicks Refresh Weight.
+     * The device is shared, so we don't need a child_id to fetch the weight.
+     */
+    function refreshWeight() {
+        deviceWeightInfo.className = 'mt-2 text-sm text-gray-500';
+        deviceWeightInfo.textContent = 'Fetching latest device weight...';
+        deviceWeightInfo.classList.remove('hidden');
 
-        connectBtn.textContent = 'Scale';
-        connectBtn.classList.remove('bg-red-600', 'hover:bg-red-700');
-        connectBtn.classList.add('bg-green-600', 'hover:bg-green-700');
-        scaleStatus.textContent = 'Disconnected from scale.';
-        scaleStatus.classList.remove('text-green-600', 'text-red-500');
-        scaleStatus.classList.add('text-gray-500');
-
-        setTimeout(() => {
-            scaleStatus.classList.add('hidden');
-        }, 3000);
+        fetchLatestWeight();
     }
 
-    // Cleanup on page unload
-    window.addEventListener('beforeunload', function() {
-        keepReading = false;
-        if (reader) reader.cancel();
-        if (port) port.close();
-    });
+    // Refresh weight on button click
+    refreshBtn.addEventListener('click', refreshWeight);
+
+    // Auto-fetch on page load if a child is pre-selected
+    if (childSelect.value) {
+        refreshWeight();
+    }
 });
 </script>
 @endsection

@@ -118,6 +118,13 @@ class GrowthMeasurementController extends Controller
 
     /**
      * Store a newly created resource in storage.
+     *
+     * If a device_id (serial_number) is provided but weight is empty,
+     * the system will auto-fill the weight from the latest device reading.
+     * This enables the shared-device flow:
+     *   1. ESP sends weight → stored in device_readings (no child_id)
+     *   2. User selects child in UI → clicks Refresh → sees live weight
+     *   3. User clicks Save → this method records it with child_id
      */
     public function store(Request $request)
     {
@@ -142,6 +149,16 @@ class GrowthMeasurementController extends Controller
             $childQuery->where('user_id', $user->id);
         }
         $child = $childQuery->firstOrFail();
+
+        // If device_id (serial_number) is provided but weight is empty,
+        // auto-fill the weight from the latest device reading.
+        if (empty($validated['weight']) && !empty($validated['device_id'])) {
+            $latestReading = \App\Models\DeviceReading::forSerial($validated['device_id'])->first();
+            if ($latestReading) {
+                $validated['weight'] = $latestReading->weight_kg;
+                $validated['is_from_device'] = true;
+            }
+        }
 
         if (!$this->hasAnyMeasurementValue($validated)) {
             return back()->withErrors([
@@ -264,6 +281,20 @@ class GrowthMeasurementController extends Controller
         }
 
         return view('growth-measurements.index', compact('measurements', 'child'));
+    }
+
+    /**
+     * Show full measurement history page for a child.
+     * Displays all measurements with latest weight and live updates.
+     */
+    public function history(Child $child)
+    {
+        // Check authorization with cross-role visibility
+        if (!$this->canAccessChild($child)) {
+            abort(403);
+        }
+
+        return view('growth-measurements.history', compact('child'));
     }
 
     /**

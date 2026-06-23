@@ -13,6 +13,7 @@ class GrowthMeasurement extends Model
         'user_id',
         'measurement_date',
         'weight',
+        'raw_weight',
         'height',
         'head_circumference',
         'mid_upper_arm_circumference',

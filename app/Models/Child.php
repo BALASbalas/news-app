@@ -60,6 +60,27 @@ class Child extends Model
         return $this->hasMany(Immunization::class);
     }
 
+    public function childWeights(): HasMany
+    {
+        return $this->hasMany(ChildWeight::class);
+    }
+
+    /**
+     * Get the latest weight measurement from the device logs.
+     */
+    public function latestWeight(): ?ChildWeight
+    {
+        return $this->childWeights()->latest()->first();
+    }
+
+    /**
+     * Get the latest official growth measurement.
+     */
+    public function latestGrowthMeasurement(): ?GrowthMeasurement
+    {
+        return $this->growthMeasurements()->latest('measurement_date')->first();
+    }
+
     // Accessors
     public function getFullNameAttribute(): string
     {

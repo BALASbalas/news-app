@@ -80,7 +80,7 @@ class Immunization extends Model
 
     public function getIsOverdueAttribute(): bool
     {
-        if ($this->status === 'administered' || $this->status === 'cancelled') {
+        if ($this->status === 'cancelled') {
             return false;
         }
         
@@ -93,7 +93,7 @@ class Immunization extends Model
 
     public function getIsDueAttribute(): bool
     {
-        if ($this->status !== 'scheduled') {
+        if ($this->status === 'cancelled') {
             return false;
         }
         
@@ -126,7 +126,7 @@ class Immunization extends Model
 
     public function scopeOverdue($query)
     {
-        return $query->where('status', 'scheduled')
+        return $query->whereIn('status', ['scheduled', 'administered'])
                      ->where('next_due_date', '<', Carbon::today());
     }
 
@@ -136,7 +136,7 @@ class Immunization extends Model
         $weekFromNow = $today->copy()->addDays(7);
         $weekAgo = $today->copy()->subDays(7);
         
-        return $query->where('status', 'scheduled')
+        return $query->whereIn('status', ['scheduled', 'administered'])
                      ->whereBetween('next_due_date', [$weekAgo, $weekFromNow]);
     }
 
@@ -145,7 +145,7 @@ class Immunization extends Model
         $today = Carbon::today();
         $futureDate = $today->copy()->addDays($days);
         
-        return $query->where('status', 'scheduled')
+        return $query->whereIn('status', ['scheduled', 'administered'])
                      ->whereBetween('next_due_date', [$today, $futureDate]);
     }
 

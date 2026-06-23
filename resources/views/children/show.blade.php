@@ -56,7 +56,11 @@
                     </h4>
                     <ul class="list-disc list-inside text-red-700 text-sm">
                         @foreach($alerts as $alert)
-                            <li>{{ $alert }}</li>
+                            @if(is_array($alert))
+                                <li>{{ $alert['message'] ?? 'Unknown alert' }}</li>
+                            @else
+                                <li>{{ $alert }}</li>
+                            @endif
                         @endforeach
                     </ul>
                 </div>
@@ -104,9 +108,13 @@
                                 <svg class="w-4 h-4 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 12l3-3 3 3 4-4M8 21l4-4 4 4M3 4h18M4 4h16v12a1 1 0 01-1 1H5a1 1 0 01-1-1V4z"/></svg>
                                 View Growth Chart
                             </a>
-                            <a href="{{ route('children.immunizations', $child) }}" class="flex items-center px-3 py-2 bg-amber-50 text-amber-700 rounded-md hover:bg-amber-100 text-sm">
-                                <svg class="w-4 h-4 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
-                                Immunization Record
+                <a href="{{ route('children.immunizations', $child) }}" class="flex items-center px-3 py-2 bg-amber-50 text-amber-700 rounded-md hover:bg-amber-100 text-sm">
+                    <svg class="w-4 h-4 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+                    Immunization Record
+                </a>
+                            <a href="{{ route('growth-measurements.history', $child) }}" class="flex items-center px-3 py-2 bg-teal-50 text-teal-700 rounded-md hover:bg-teal-100 text-sm">
+                                <svg class="w-4 h-4 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+                                📊 Measurement History
                             </a>
                         </div>
                     </div>
